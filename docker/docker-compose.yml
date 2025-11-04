@@ -1,0 +1,84 @@
+version: '3.8'
+
+services:
+  spark-master:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.spark
+    container_name: spark-master
+    user: "0:0"
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+    command: >
+      bash -c "
+        /opt/spark/sbin/start-master.sh &&
+        tail -f /dev/null
+      "
+    volumes:
+      - ../data:/data:ro
+      - ../output:/output
+      - ../src:/opt/spark/src
+    networks:
+      - de-network
+
+  spark-worker:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.spark
+    container_name: spark-worker
+    user: "0:0"
+    depends_on:
+      - spark-master
+    command: >
+      bash -c "
+        /opt/spark/sbin/start-worker.sh spark://spark-master:7077 &&
+        tail -f /dev/null
+      "
+    volumes:
+      - ../data:/data:ro
+      - ../output:/output
+      - ../src:/opt/spark/src
+    networks:
+      - de-network
+
+  airflow-webserver:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.airflow
+    container_name: airflow-webserver
+    depends_on:
+      - spark-master
+      - spark-worker
+    ports:
+      - "8085:8080"
+    environment:
+      - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+      - AIRFLOW__CORE__DAGS_FOLDER=/opt/airflow/src/airflow/dags
+      - AIRFLOW__CORE__LOAD_EXAMPLES=False
+      - AIRFLOW__API__AUTH_BACKEND=airflow.api.auth.backend.basic_auth
+      - JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64
+      - SPARK_HOME=/opt/spark
+      - PATH=/opt/spark/bin:/opt/spark/sbin:$PATH
+    volumes:
+      - ../data:/data:ro
+      - ../output:/output
+      - ../src:/opt/airflow/src
+      - airflow-db:/opt/airflow/db
+    networks:
+      - de-network
+    command: >
+      bash -c "
+        airflow db init &&
+        airflow users create --username admin --firstname Admin --lastname User --role Admin --email admin@example.com --password admin || true &&
+        airflow webserver &
+        airflow scheduler
+      "
+
+networks:
+  de-network:
+    driver: bridge
+
+volumes:
+  airflow-db:
+

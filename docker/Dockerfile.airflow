@@ -1,0 +1,56 @@
+FROM apache/airflow:2.7.0
+
+USER root
+
+# Install system dependencies (only JRE, not full JDK to save space)
+RUN apt-get update && apt-get install -y \
+    openjdk-11-jre-headless \
+    curl \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set JAVA_HOME
+ENV JAVA_HOME=/usr/lib/jvm/java-11-openjdk-amd64
+ENV PATH=$PATH:$JAVA_HOME/bin
+
+ENV SPARK_VERSION=3.4.0
+ENV HADOOP_VERSION=3
+
+# Optionally use pre-downloaded Spark tarball
+COPY docker/assets/ /tmp/assets/
+
+# Install Spark (for spark-submit): use local tarball if present, else download
+RUN if [ -f "/tmp/assets/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION}.tgz" ]; then \
+        echo "Using local Spark tarball" && \
+        tar -xzf /tmp/assets/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION}.tgz -C /opt && \
+        mv /opt/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION} /opt/spark ; \
+    else \
+        echo "Downloading Spark tarball" && \
+        curl -sL "https://archive.apache.org/dist/spark/spark-${SPARK_VERSION}/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION}.tgz" | tar -xz -C /opt && \
+        mv /opt/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION} /opt/spark ; \
+    fi && \
+    chmod -R 755 /opt/spark && \
+    rm -rf /opt/spark/examples /opt/spark/python/pyspark/mllib /opt/spark/python/pyspark/ml
+
+ENV SPARK_HOME=/opt/spark
+ENV PATH=$PATH:$SPARK_HOME/bin:$SPARK_HOME/sbin
+
+USER airflow
+
+# Install PySpark and dependencies
+RUN pip install --no-cache-dir \
+    pyspark==3.4.0 \
+    apache-airflow-providers-apache-spark==4.3.0
+
+# Copy source code
+COPY --chown=airflow:root src/ /opt/airflow/src/
+
+USER airflow
+
+WORKDIR /opt/airflow
+
+# Create shared temp output dir used by ETL when running local mode
+USER root
+RUN mkdir -p /opt/spark/tmp_out && chmod -R 777 /opt/spark/tmp_out
+USER airflow
+

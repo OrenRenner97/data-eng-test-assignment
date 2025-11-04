@@ -1,0 +1,6 @@
+*.pyc
+*.pyo
+*.tgz
+*_pycache_
+*.env
+*.csv

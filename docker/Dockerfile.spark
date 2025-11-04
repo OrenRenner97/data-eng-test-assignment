@@ -1,0 +1,46 @@
+FROM eclipse-temurin:11-jre-jammy
+
+ENV SPARK_VERSION=3.4.0
+ENV HADOOP_VERSION=3
+ENV SPARK_HOME=/opt/spark
+ENV PATH=$PATH:$SPARK_HOME/bin:$SPARK_HOME/sbin
+
+# Install Python and dependencies
+RUN apt-get update && apt-get install -y \
+    python3 \
+    python3-pip \
+    curl \
+    bash \
+    && rm -rf /var/lib/apt/lists/*
+
+# Optionally use pre-downloaded Spark tarball (copied from build context)
+COPY docker/assets/ /tmp/assets/
+
+# Install Spark: use local tarball if present, otherwise download
+RUN if [ -f "/tmp/assets/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION}.tgz" ]; then \
+        echo "Using local Spark tarball" && \
+        tar -xzf /tmp/assets/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION}.tgz -C /opt && \
+        mv /opt/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION} /opt/spark ; \
+    else \
+        echo "Downloading Spark tarball" && \
+        curl -sL "https://archive.apache.org/dist/spark/spark-${SPARK_VERSION}/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION}.tgz" | tar -xz -C /opt && \
+        mv /opt/spark-${SPARK_VERSION}-bin-hadoop${HADOOP_VERSION} /opt/spark ; \
+    fi && \
+    chmod -R 755 /opt/spark
+
+# Install PySpark
+RUN pip3 install --no-cache-dir pyspark==3.4.0
+
+# Create spark user
+RUN useradd -m -s /bin/bash spark
+
+# Copy source code
+COPY --chown=spark:spark src/ /opt/spark/src/
+
+WORKDIR /opt/spark
+
+USER spark
+
+# Ensure tmp output dir exists for local writes by executors
+RUN mkdir -p /opt/spark/tmp_out && chmod -R 777 /opt/spark/tmp_out
+
